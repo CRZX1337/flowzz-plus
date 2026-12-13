@@ -21,6 +21,7 @@ import gzip
 import json
 import os
 import random
+import shutil
 import sys
 import threading
 import time
@@ -99,20 +100,30 @@ def get_json(path, tries=4):
 
 
 def fetch_catalog(cat):
-    out, page = [], 1
+    """Komplette Kategorie einlesen – bricht hart ab, wenn eine Seite fehlt.
+
+    Eine abgeschnittene Liste wäre der schlimmste Fehler: write_outputs() filtert
+    alle Produkte gegen den Katalog, ein unvollständiger Katalog löscht also
+    Produkte aus dem Index.
+    """
+    out, page, total = [], 1, None
     while True:
         st, body = get_json(f'/api/v1/views/{cat}?pagination%5BpageSize%5D=240&pagination%5Bpage%5D={page}')
-        if st != 200 or not body:
-            log(f'  Listenfehler {cat} Seite {page}: {st}')
-            break
+        if st != 200 or not body or not body.get('data'):
+            raise SystemExit(f'Katalog {cat} Seite {page} nicht ladbar: {st}')
         payload = body['data']
-        out += payload['data']
+        rows = payload['data']
         pag = payload['meta']['pagination']
-        log(f'  {cat}: Seite {page}/{pag["pageCount"]} – {len(out)}/{pag["total"]}')
-        if not pag.get('hasNextPage'):
+        total = pag['total']
+        out += rows
+        log(f'  {cat}: Seite {page}/{pag["pageCount"]} – {len(out)}/{total}')
+        if not pag.get('hasNextPage') or not rows:
             break
         page += 1
         time.sleep(0.3)
+    unique = {p['id'] for p in out}
+    if total is not None and len(unique) != total:
+        raise SystemExit(f'Katalog {cat} unvollständig: {len(unique)}/{total} Produkte – abgebrochen')
     return out
 
 
@@ -287,9 +298,28 @@ def main():
     write_outputs(catalog, known, progress, vendors)
 
 
+def prev_catalog_size():
+    """Produktzahl des zuletzt veröffentlichten Index (Schutz vor Teil-Katalogen)."""
+    p = os.path.join(DATA, 'attrs.meta.json')
+    try:
+        with open(p) as f:
+            return int(json.load(f).get('catalog') or 0)
+    except Exception:
+        return 0
+
+
 def write_outputs(catalog, known, progress, vendors):
     products = {pid: {k: v for k, v in a.items() if k not in ('m', 's')}
                 for pid, a in known.items() if pid in catalog}
+    total = len(catalog)
+    # Erst prüfen, dann schreiben – ein abgebrochener Lauf darf den alten Index nicht ersetzen.
+    before = prev_catalog_size()
+    if before and total < before * 0.9:
+        log(f'FEHLER: Katalog von {before} auf {total} geschrumpft – abgebrochen.')
+        sys.exit(2)
+    if total and len(products) / total < 0.9 and not os.environ.get('FX_PARTIAL'):
+        log(f'FEHLER: nur {len(products)}/{total} Produkte haben Attribute – abgebrochen.')
+        sys.exit(2)
     labelmap = load_labelmap()
     strain_labels = dict(labelmap.get('strain') or {})
     terp_labels = dict(labelmap.get('terp') or {})
@@ -311,13 +341,14 @@ def write_outputs(catalog, known, progress, vendors):
         'products': products,
     }
     raw = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode()
-    out = os.path.join(DIST, 'attrs.json.gz')
+    # data/ ist die Quelle der Wahrheit (die Erweiterung lädt von dort via raw.githubusercontent).
+    out = os.path.join(DATA, 'attrs.json.gz')
     with gzip.open(out, 'wb', compresslevel=9) as f:
         f.write(raw)
     log(f'geschrieben: {out} ({len(raw) / 1024:.0f} KB roh -> {os.path.getsize(out) / 1024:.0f} KB gzip)')
 
     if vendors:
-        vp = os.path.join(DIST, 'vendors.json')
+        vp = os.path.join(DATA, 'vendors.json')
         with open(vp, 'w') as f:
             json.dump({'version': payload['version'], 'vendors': vendors}, f, ensure_ascii=False)
         log(f'geschrieben: {vp} ({os.path.getsize(vp) / 1024:.0f} KB)')
@@ -328,19 +359,35 @@ def write_outputs(catalog, known, progress, vendors):
         for k in cov:
             if a.get(k):
                 cov[k] += 1
+    missing = sorted((pid for pid in catalog if pid not in products), key=int)
     report = {
         'version': payload['version'],
+        'generated': payload['generated'],
         'catalog': total,
         'with_attributes': len(products),
+        'without_attributes': len(missing),
         'coverage_percent': {k: round(100 * v / max(1, total), 1) for k, v in cov.items()},
         'labels': len(strain_labels) + len(terp_labels),
         'gzip_kb': round(os.path.getsize(out) / 1024, 1),
         'raw_kb': round(len(raw) / 1024, 1),
     }
-    with open(os.path.join(DIST, 'attrs.meta.json'), 'w') as f:
+    mp = os.path.join(DATA, 'attrs.meta.json')
+    with open(mp, 'w') as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
     log(json.dumps(report, ensure_ascii=False, indent=2))
+    log(f'Katalog vollständig: {total} Produkte, davon {len(products)} mit Attributen')
 
+    if os.path.isdir(DIST):
+        for name in ('attrs.json.gz', 'attrs.meta.json') + (('vendors.json',) if vendors else ()):
+            src = os.path.join(DATA, name)
+            if os.path.exists(src):
+                shutil.copyfile(src, os.path.join(DIST, name))
+        log('nach dist/ gespiegelt')
+
+    before = prev_catalog_size()
+    if before and total < before * 0.9:
+        log(f'FEHLER: Katalog von {before} auf {total} geschrumpft – abgebrochen.')
+        sys.exit(2)
     if total and len(products) / total < 0.9 and not os.environ.get('FX_PARTIAL'):
         log(f'FEHLER: nur {len(products)}/{total} Produkte haben Attribute – abgebrochen.')
         sys.exit(2)

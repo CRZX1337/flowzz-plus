@@ -30,11 +30,31 @@ jobs:
         run: |
           python3 tools/crawl-attributes.py --workers 4 --rps 1.5 ${{ inputs.fresh && '--fresh' || '' }}
 
+      # Der Index wird von data/ ausgeliefert (raw.githubusercontent.com) und
+      # zusätzlich in dist/ gespiegelt, weil das Repo die Release-Artefakte trackt.
+      - name: Index prüfen und nach dist spiegeln
+        run: |
+          python3 - <<'EOF'
+          import gzip, json
+          d = json.load(gzip.open('data/attrs.json.gz'))
+          m = json.load(open('data/attrs.meta.json'))
+          n, cat = len(d['catalog']), m['catalog']
+          assert n == cat, f'Index {n} Produkte, Meta {cat}'
+          assert d['count'] == m['with_attributes'], 'count/with_attributes weichen ab'
+          missing = [i for i in d['catalog'] if i not in d['products']]
+          print(f'OK: {n} Produkte im Katalog, {d["count"]} mit Attributen, {len(missing)} ohne')
+          if len(missing) > n * 0.1:
+              raise SystemExit('zu viele Produkte ohne Attribute')
+          EOF
+          mkdir -p dist
+          cp data/attrs.json.gz data/attrs.meta.json dist/
+
       - name: Änderungen committen
         run: |
           git config user.name 'flowzz-bot'
           git config user.email 'flowzz-bot@users.noreply.github.com'
-          git add data/attrs.json.gz data/attrs.meta.json data/attrs-progress.json data/labelmap.json
+          git add data/attrs.json.gz data/attrs.meta.json data/attrs-progress.json data/labelmap.json \
+                  dist/attrs.json.gz dist/attrs.meta.json
           if git diff --cached --quiet; then
             echo 'keine Änderungen'
             exit 0
