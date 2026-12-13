@@ -8,8 +8,10 @@
   window.__FX_ATTRS_UI__ = true;
 
   const ATTR_URL = (typeof window !== 'undefined' && window.__FX_ATTR_URL__) || 'https://raw.githubusercontent.com/CRZX1337/flowzz-plus/main/data/attrs.json.gz';
+  const ATTR_META_URL = ATTR_URL.replace(/attrs\.json\.gz$/, 'attrs.meta.json');
   const ATTR_CACHE_KEY = 'fx_attrs_v1';
   const ATTR_TTL = 24 * 60 * 60 * 1000;
+  const META_CHECK_AFTER = 15 * 60 * 1000;
   const CHUNK = 60;
 
   const index = {
@@ -36,16 +38,39 @@
     try { localStorage.setItem(ATTR_CACHE_KEY, JSON.stringify(value)); } catch (e) {}
   }
 
+  /** Prüft billig (235 Bytes), ob upstream ein neuer Index liegt. */
+  async function remoteIsNewer(cached) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4000);
+      const res = await fetch(ATTR_META_URL + '?t=' + Date.now(), { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(t);
+      if (!res.ok) return false;
+      const meta = await res.json();
+      const seen = cached.payload && cached.payload.generated;
+      return !seen || (!!meta.generated && meta.generated !== seen);
+    } catch (e) {
+      return false;
+    }
+  }
+
   async function loadIndex({ force } = {}) {
     if (index.data || index.loading) return index.data;
     index.loading = true;
 
+    let cached = null;
     if (!force) {
-      const cached = await getCached();
-      if (cached && cached.ts && Date.now() - cached.ts < ATTR_TTL && cached.payload) {
-        index.data = cached.payload;
-        index.loading = false;
-        return index.data;
+      cached = await getCached();
+      const fresh = cached && cached.ts && cached.payload && Date.now() - cached.ts < ATTR_TTL;
+      if (fresh) {
+        // Cache ist bis zu 24 h gültig – aber ein neuer Index (täglicher Lauf) soll
+        // sofort ankommen, nicht erst morgen. Daher ab 15 min Alter ein Metacheck.
+        const checkLater = Date.now() - cached.ts > META_CHECK_AFTER;
+        if (!checkLater || !(await remoteIsNewer(cached))) {
+          index.data = cached.payload;
+          index.loading = false;
+          return index.data;
+        }
       }
     }
 
@@ -55,6 +80,8 @@
       await setCached({ ts: Date.now(), payload });
     } catch (e) {
       index.error = e;
+      // Alter Index ist besser als keiner.
+      if (cached && cached.payload) index.data = cached.payload;
     } finally {
       index.loading = false;
     }
