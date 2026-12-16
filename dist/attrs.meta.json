@@ -1,15 +1,15 @@
 {
-  "version": "2026-12-15",
-  "generated": "2026-12-15T23:14:43Z",
-  "catalog": 3097,
-  "with_attributes": 3066,
-  "without_attributes": 31,
+  "version": "2026-12-16",
+  "generated": "2026-12-16T14:28:46Z",
+  "catalog": 3114,
+  "with_attributes": 3078,
+  "without_attributes": 36,
   "coverage_percent": {
-    "e": 97.9,
-    "t": 97.6,
-    "tp": 91.8
+    "e": 97.7,
+    "t": 97.4,
+    "tp": 91.7
   },
   "labels": 118,
-  "gzip_kb": 179.8,
-  "raw_kb": 1037.5
+  "gzip_kb": 180.8,
+  "raw_kb": 1043.2
 }
