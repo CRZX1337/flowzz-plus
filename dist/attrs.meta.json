@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-19",
-  "generated": "2026-12-19T09:18:20Z",
-  "catalog": 3129,
-  "with_attributes": 3096,
+  "version": "2026-12-20",
+  "generated": "2026-12-20T09:27:53Z",
+  "catalog": 3135,
+  "with_attributes": 3102,
   "without_attributes": 33,
   "coverage_percent": {
     "e": 97.7,
@@ -10,6 +10,6 @@
     "tp": 91.6
   },
   "labels": 118,
-  "gzip_kb": 181.4,
-  "raw_kb": 1048.5
+  "gzip_kb": 181.8,
+  "raw_kb": 1050.7
 }
