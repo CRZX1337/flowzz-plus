@@ -218,13 +218,22 @@ def load_catalog():
 
 
 def load_progress():
-    if not os.path.exists(PROGRESS):
-        return {}
-    try:
-        d = json.load(gzip.open(PROGRESS))
-        return d.get('products') or {}
-    except Exception:
-        return {}
+    if os.path.exists(PROGRESS):
+        try:
+            d = json.load(gzip.open(PROGRESS))
+            if d.get('products'):
+                return d.get('products') or {}
+        except Exception:
+            pass
+    # In CI liegt kein lokaler Progress-Cache: den letzten veröffentlichten Stand
+    # als Delta-Basis verwenden, damit nur neue Produkte abgefragt werden.
+    if os.path.exists(OUT):
+        try:
+            d = json.load(gzip.open(OUT))
+            return d.get('products') or {}
+        except Exception:
+            pass
+    return {}
 
 
 def save_progress(products, strains, icons):
@@ -290,7 +299,14 @@ def main():
                 icon_map[h] = 'data:image/png;base64,' + base64.b64encode(open(png, 'rb').read()).decode()
     except Exception as e:
         log('Icon-Rasterisierung übersprungen:', e)
-    # nur benötigte Icons behalten
+    # nur benötigte Icons behalten; bestehende Icons aus dem letzten Index erhalten
+    old_icons = {}
+    if os.path.exists(OUT):
+        try:
+            old_icons = json.load(gzip.open(OUT)).get('icons') or {}
+        except Exception:
+            pass
+    icon_map = {**old_icons, **icon_map}
     used = set()
     strains = {}
     for m in progress.values():

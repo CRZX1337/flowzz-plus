@@ -1,11 +1,11 @@
 {
   "version": "2026-12-31",
-  "generated": "2026-12-31T18:08:45Z",
+  "generated": "2026-12-31T18:50:16Z",
   "catalog": 3211,
-  "products": 305,
-  "with_highlights": 23,
-  "with_images": 304,
-  "icons": 4,
-  "gzip_kb": 502.4,
-  "raw_kb": 1980.2
+  "products": 3209,
+  "with_highlights": 182,
+  "with_images": 3076,
+  "icons": 234,
+  "gzip_kb": 4543.4,
+  "raw_kb": 18676.7
 }
